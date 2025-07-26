@@ -1,32 +1,34 @@
 from aiogram import Router, types
-from keyboards.lectures import lectures_kb
-from config import DB_PATH
-import aiosqlite
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+import os
+from lectures import LECTURES, read_lecture
 
 router = Router()
 
-@router.message(lambda msg: msg.text == "🟡 Безкоштовна лекція")
-async def free_lecture(message: types.Message):
-    await message.answer(
-        "Безкоштовна лекція: Встув до AI\n\nКороткий опис лекції...",
-        reply_markup=lectures_kb(free=True)
-    )
-    await message.answer_document(open("data/lectures/1_intro.pdf", "rb"))
 
-@router.message(lambda msg: msg.text.startswith("Відкрити лекцію"))
-async def paid_lecture(message: types.Message):
-    user_id = message.from_user.id
-    async with aiosqlite.connect(DB_PATH) as db:
-        cur = await db.execute("SELECT payment_status, current_lecture FROM users WHERE id = ?", (user_id,))
-        row = await cur.fetchone()
-        if not row or row[0] != "paid":
-            await message.answer("Курс ще не сплачений. Будь-ласка оплатіть для доступу до курсу.")
-            return
-        num = row[1] or 1
-        pdf_path = f"data/lectures/{num}_lecture.pdf"
-        await message.answer(
-            f"Лекція {num}: [назва]\n\nОпис...",
-            reply_markup=lectures_kb(num=num)
-        )
-        await message.answer_document(open(pdf_path, "rb"))
-        # Add logic for increase current_lecture в БД
+@router.callback_query(lambda c: c.data == "lecture1_module1")
+async def lecture1_module1(callback: types.CallbackQuery):
+    text = read_lecture("lecture1_module1")
+    builder = InlineKeyboardBuilder()
+    builder.button(text="➡️ Далі: Модуль 2", callback_data="lecture1_module2")
+    await callback.message.answer(text, parse_mode="HTML", reply_markup=builder.as_markup())
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data == "lecture1_module2")
+async def lecture1_module2(callback: types.CallbackQuery):
+    text = read_lecture("lecture1_module2")
+    builder = InlineKeyboardBuilder()
+    builder.button(text="➡️ Далі: Модуль 3", callback_data="lecture1_module3")
+    await callback.message.answer(text, parse_mode="HTML", reply_markup=builder.as_markup())
+    await callback.answer()
+
+
+@router.callback_query(lambda c: c.data == "lecture1_module3")
+async def lecture1_module3(callback: types.CallbackQuery):
+    text = read_lecture("lecture1_module3")
+    pdf_path = "data/lectures/l1/1_intro.pdf"
+    await callback.message.answer(text, parse_mode="HTML")
+    if os.path.exists(pdf_path):
+        await callback.message.answer_document(types.FSInputFile(pdf_path))
+    await callback.answer()
