@@ -1,1 +1,3 @@
 # aerix
+
+How to run:
