@@ -1,32 +1,63 @@
-from aiogram import Router, types
-from keyboards.lectures import lectures_kb
-from config import DB_PATH
-import aiosqlite
+from aiogram import Router, types, F
+from aiogram.utils.keyboard import InlineKeyboardBuilder
+from course_structure import build_course_structure
+from utils.users import set_user_finished, get_user
+from keyboards.main_menu import menu_for_user
 
+COURSE_STRUCTURE = build_course_structure()
 router = Router()
 
-@router.message(lambda msg: msg.text == "🟡 Безкоштовна лекція")
-async def free_lecture(message: types.Message):
-    await message.answer(
-        "Безкоштовна лекція: Встув до AI\n\nКороткий опис лекції...",
-        reply_markup=lectures_kb(free=True)
-    )
-    await message.answer_document(open("data/lectures/1_intro.pdf", "rb"))
+async def show_module(message, lecture_id, module_idx):
+    lectures = list(COURSE_STRUCTURE.keys())
+    current_lecture_idx = lectures.index(lecture_id)
+    modules = COURSE_STRUCTURE[lecture_id]["modules"]
+    module = modules[module_idx]
+    with open(module["path"], encoding="utf-8") as f:
+        text = f.read()
 
-@router.message(lambda msg: msg.text.startswith("Відкрити лекцію"))
-async def paid_lecture(message: types.Message):
-    user_id = message.from_user.id
-    async with aiosqlite.connect(DB_PATH) as db:
-        cur = await db.execute("SELECT payment_status, current_lecture FROM users WHERE id = ?", (user_id,))
-        row = await cur.fetchone()
-        if not row or row[0] != "paid":
-            await message.answer("Курс ще не сплачений. Будь-ласка оплатіть для доступу до курсу.")
-            return
-        num = row[1] or 1
-        pdf_path = f"data/lectures/{num}_lecture.pdf"
-        await message.answer(
-            f"Лекція {num}: [назва]\n\nОпис...",
-            reply_markup=lectures_kb(num=num)
+    builder = InlineKeyboardBuilder()
+    is_last_module = module_idx + 1 == len(modules)
+    is_last_lecture = current_lecture_idx + 1 == len(lectures)
+
+    if not is_last_module:
+        builder.button(
+            text="➡️ Далі",
+            callback_data=f"goto_{lecture_id}_{module_idx+1}"
         )
-        await message.answer_document(open(pdf_path, "rb"))
-        # Add logic for increase current_lecture в БД
+    elif not is_last_lecture:
+        next_lecture = lectures[current_lecture_idx + 1]
+        builder.button(
+            text="👉 Наступна лекція",
+            callback_data=f"goto_{next_lecture}_0"
+        )
+    else:
+        builder.button(
+            text="🎉 Завершити курс",
+            callback_data="finish_course"
+        )
+
+    await message.answer(
+        text,
+        parse_mode="HTML",
+        reply_markup=builder.as_markup() if builder.buttons else None
+    )
+
+@router.callback_query(lambda c: c.data.startswith("goto_"))
+async def navigate_module(callback: types.CallbackQuery):
+    _, lecture_id, module_idx = callback.data.split("_")
+    module_idx = int(module_idx)
+    await show_module(callback.message, lecture_id, module_idx)
+    await callback.answer()
+
+@router.callback_query(lambda c: c.data == "finish_course")
+async def finish_course(callback: types.CallbackQuery):
+    await set_user_finished(callback.from_user.id)
+    user = await get_user(callback.from_user.id)
+    is_paid = bool(user['is_paid']) if user else False
+    finished = bool(user['finished']) if user and 'finished' in user.keys() else False
+    await callback.message.answer(
+        "🎉 Вітаємо! Ви завершили курс! Тепер у меню зʼявилась кнопка <b>Курс</b> для швидкої навігації!",
+        parse_mode="HTML",
+        reply_markup=menu_for_user(is_paid, finished)
+    )
+    await callback.answer()

@@ -1,12 +1,14 @@
 import asyncio
 from aiogram import Bot, Dispatcher
+from aiogram.fsm.storage.memory import MemoryStorage
 from config import BOT_TOKEN
 from handlers import start, menu, payment, lectures, support
 
 
 async def main():
+    storage = MemoryStorage()
     bot = Bot(token=BOT_TOKEN)
-    dp = Dispatcher()
+    dp = Dispatcher(storage=storage)
 
     # Register handlers
     dp.include_routers(
